@@ -1,4 +1,5 @@
 const express = require("express");
+const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const rateLimit = require("express-rate-limit");
@@ -7,7 +8,6 @@ const Transaction = require("../models/Transaction");
 const Notification = require("../models/Notification");
 const { protect } = require("../middleware/auth");
 const { sendMail, esc } = require("../utils/mailer");
-const { welcomeEmail } = require("../utils/emailTemplate");
 const { makeReference, makeAccountNumber, naira, userData } = require("../utils/helpers");
 
 const router = express.Router();
@@ -109,7 +109,14 @@ router.post("/register", authLimiter, async (req, res) => {
       message: naira(5000) + " welcome bonus has been credited to your account.",
     });
 
-    sendMail(user.email, "Welcome to CipherBank", welcomeEmail(user));
+    sendMail(
+      user.email,
+      "Welcome to CipherBank",
+      "<h2>Welcome to CipherBank, " + esc(user.firstName) + "!</h2>" +
+        "<p>Your account is ready and " + naira(5000) + " has been added as a welcome bonus.</p>" +
+        "<p><b>Account number:</b> " + user.accountNumber + "</p>" +
+        "<p>You can now send money to other CipherBank users.</p>"
+    );
 
     res.status(201).json({ token: makeToken(user), user: userData(user) });
   } catch (err) {
@@ -136,6 +143,71 @@ router.post("/login", authLimiter, async (req, res) => {
   }
 
   res.json({ token: makeToken(user), user: userData(user) });
+});
+
+
+router.post("/forgot-password", authLimiter, async (req, res) => {
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  if (!emailRegex.test(email)) {
+    return res.status(400).json({ message: "Enter a valid email address" });
+  }
+
+  const user = await User.findOne({ email });
+  // Always return the same response so the endpoint does not reveal registered emails.
+  const responseMessage = "If an account exists for that email, a password reset link has been sent.";
+  if (user) {
+    const rawToken = crypto.randomBytes(32).toString("hex");
+    user.passwordResetTokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+    user.passwordResetExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    await user.save();
+
+    const appUrl = (process.env.CLIENT_URL || "http://localhost:5173").replace(/\/$/, "");
+    const resetUrl = appUrl + "/reset-password?token=" + rawToken;
+    await sendMail(
+      user.email,
+      "Reset your CipherBank password",
+      "<h2>Password reset request</h2>" +
+        "<p>Hello " + esc(user.firstName) + ", we received a request to reset your CipherBank password.</p>" +
+        '<p><a href="' + resetUrl + '">Reset your password</a></p>' +
+        "<p>This link expires in 15 minutes. If you did not request this, you can ignore this email.</p>"
+    );
+  }
+  res.json({ message: responseMessage });
+});
+
+router.post("/reset-password", authLimiter, async (req, res) => {
+  const { token, password, confirmPassword } = req.body || {};
+  if (typeof token !== "string" || token.length !== 64 || !/^[a-f0-9]+$/i.test(token)) {
+    return res.status(400).json({ message: "This password reset link is invalid or has expired" });
+  }
+  if (typeof password !== "string" || !passwordRegex.test(password)) {
+    return res.status(400).json({ message: "Password needs 8+ characters with uppercase, lowercase, a number and a symbol" });
+  }
+  if (password !== confirmPassword) {
+    return res.status(400).json({ message: "Passwords do not match" });
+  }
+
+  const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+  const user = await User.findOne({
+    passwordResetTokenHash: tokenHash,
+    passwordResetExpiresAt: { $gt: new Date() },
+  }).select("+password +passwordResetTokenHash +passwordResetExpiresAt");
+
+  if (!user) {
+    return res.status(400).json({ message: "This password reset link is invalid or has expired. Request a new one." });
+  }
+
+  user.password = await bcrypt.hash(password, 12);
+  user.passwordResetTokenHash = undefined;
+  user.passwordResetExpiresAt = undefined;
+  await user.save();
+
+  sendMail(
+    user.email,
+    "Your CipherBank password was reset",
+    "<p>Hi " + esc(user.firstName) + ", your CipherBank password has been reset successfully. If this was not you, contact support immediately.</p>"
+  );
+  res.json({ message: "Password reset successfully. You can now log in." });
 });
 
 router.get("/me", protect, (req, res) => {

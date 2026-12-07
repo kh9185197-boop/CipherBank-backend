@@ -25,6 +25,8 @@ const userData = (user) => ({
   email: user.email,
   accountNumber: user.accountNumber,
   balance: user.balance,
+  savingsBalance: user.savingsBalance || 0,
+  beneficiaries: user.beneficiaries || [],
   avatar: user.avatar,
   hasPin: !!user.hasPin,
   role: user.role,
