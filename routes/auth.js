@@ -109,14 +109,78 @@ router.post("/register", authLimiter, async (req, res) => {
       message: naira(5000) + " welcome bonus has been credited to your account.",
     });
 
-    sendMail(
-      user.email,
-      "Welcome to CipherBank",
-      "<h2>Welcome to CipherBank, " + esc(user.firstName) + "!</h2>" +
-        "<p>Your account is ready and " + naira(5000) + " has been added as a welcome bonus.</p>" +
-        "<p><b>Account number:</b> " + user.accountNumber + "</p>" +
-        "<p>You can now send money to other CipherBank users.</p>"
-    );
+    const appUrl = (process.env.CLIENT_URL || "http://localhost:5173").replace(/\/$/, "");
+    const welcomeName = esc(user.firstName);
+    const accountNumber = esc(user.accountNumber);
+    const welcomeEmail = `
+      <!doctype html>
+      <html lang="en">
+        <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>Welcome to CipherBank</title>
+        </head>
+        <body style="margin:0;padding:0;background:#f3f6fb;font-family:Arial,Helvetica,sans-serif;color:#18233b;">
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:#f3f6fb;padding:32px 12px;">
+            <tr>
+              <td align="center">
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="600" style="width:100%;max-width:600px;background:#ffffff;border-radius:18px;overflow:hidden;">
+                  <tr>
+                    <td style="background:#101b3f;padding:30px 36px;text-align:left;">
+                      <div style="font-size:25px;line-height:1.2;font-weight:700;letter-spacing:.2px;color:#ffffff;">CipherBank</div>
+                      <div style="margin-top:7px;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:#c9d7ff;">Banking made simpler</div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding:38px 36px 18px;">
+                      <div style="display:inline-block;padding:7px 12px;border-radius:20px;background:#eaf1ff;color:#2456c6;font-size:12px;font-weight:700;letter-spacing:.5px;">ACCOUNT OPENED SUCCESSFULLY</div>
+                      <h1 style="margin:20px 0 12px;font-size:28px;line-height:1.25;color:#101b3f;">Welcome to CipherBank, ${welcomeName}.</h1>
+                      <p style="margin:0;font-size:15px;line-height:1.7;color:#58657d;">Your account is ready. We're pleased to welcome you and look forward to making your everyday banking simpler.</p>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding:10px 36px 24px;">
+                      <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:#f5f8ff;border:1px solid #e2eaff;border-radius:14px;">
+                        <tr>
+                          <td style="padding:20px 22px;">
+                            <div style="font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#63718c;">Welcome bonus credited</div>
+                            <div style="margin-top:8px;font-size:30px;font-weight:700;color:#1857cf;">${naira(5000)}</div>
+                            <div style="margin-top:5px;font-size:13px;line-height:1.5;color:#63718c;">This welcome bonus has been added to your CipherBank balance.</div>
+                          </td>
+                        </tr>
+                      </table>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding:0 36px 26px;">
+                      <div style="font-size:13px;font-weight:700;color:#63718c;text-transform:uppercase;letter-spacing:.8px;">Your account details</div>
+                      <div style="margin-top:10px;padding:16px 18px;border:1px solid #e8edf5;border-radius:12px;">
+                        <div style="font-size:12px;color:#78849a;">CipherBank account number</div>
+                        <div style="margin-top:6px;font-size:21px;font-weight:700;letter-spacing:1.2px;color:#101b3f;">${accountNumber}</div>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding:0 36px 34px;">
+                      <p style="margin:0 0 20px;font-size:14px;line-height:1.7;color:#58657d;">You can now sign in, review your account and transfer money to other CipherBank customers.</p>
+                      <a href="${appUrl}" style="display:inline-block;padding:14px 24px;border-radius:9px;background:#2563eb;color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;">Sign in to CipherBank</a>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding:22px 36px;background:#f8faff;border-top:1px solid #edf1f7;">
+                      <p style="margin:0 0 8px;font-size:12px;line-height:1.6;color:#69758b;"><strong style="color:#34415b;">Keep your account safe.</strong> CipherBank will never ask you to share your password or transaction PIN by email. Keep these details private.</p>
+                      <p style="margin:12px 0 0;font-size:11px;line-height:1.6;color:#9aa4b5;">This is an automated account notification. Please do not reply directly to this email.</p>
+                      <p style="margin:12px 0 0;font-size:12px;color:#8792a6;">&copy; ${new Date().getFullYear()} CipherBank. All rights reserved.</p>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+          </table>
+        </body>
+      </html>`;
+
+    sendMail(user.email, "Welcome to CipherBank — your account is ready", welcomeEmail);
 
     res.status(201).json({ token: makeToken(user), user: userData(user) });
   } catch (err) {
